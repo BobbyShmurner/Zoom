@@ -5,6 +5,7 @@
 #include <vector>
 
 using namespace geode::prelude;
+using namespace cocos2d;
 
 class AndroidZoomLayer : public CCLayer {
 public:

@@ -8,19 +8,14 @@
 
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/CCKeyboardDispatcher.hpp>
-#include <Geode/modify/CCMouseDispatcher.hpp>
 #include <Geode/modify/PlayLayer.hpp>
-#ifdef GEODE_IS_WINDOWS
-#include <Geode/modify/CCEGLView.hpp>
-#else
-#include <objc/message.h>
-#endif // GEODE_IS_WINDOWS
 #include <Geode/modify/CCScheduler.hpp>
 
-#include <Geode/loader/GameEvent.hpp>
 #include <Geode/loader/SettingV3.hpp>
 
 using namespace geode::prelude;
+using namespace geode;
+using namespace cocos2d;
 
 WindowsZoomManager* WindowsZoomManager::get() {
 	static auto inst = new WindowsZoomManager;
@@ -56,7 +51,7 @@ void WindowsZoomManager::zoom(float delta) {
 	if (!playLayer) return;
 
 	// CCPoint mouseScreenPos = getMousePosOnScreen();
-	CCPoint mousePos = getMousePos();
+	CCPoint mousePos = geode::cocos::getMousePos();
 
 	zoomPlayLayer(playLayer, delta, mousePos);
 	onScreenModified();
@@ -96,11 +91,11 @@ CCPoint WindowsZoomManager::screenToWorld(CCPoint pos) {
 }
 
 // CCPoint WindowsZoomManager::getMousePosOnScreen() {
-// 	return screenToWorld(getMousePos());
+// 	return screenToWorld(geode::cocos::getMousePos());
 // }
 
 CCPoint WindowsZoomManager::getMousePosOnNode(CCNode* node) {
-	return node->convertToNodeSpace(getMousePos());
+	return node->convertToNodeSpace(geode::cocos::getMousePos());
 }
 
 void WindowsZoomManager::update(float dt) {
@@ -111,16 +106,11 @@ void WindowsZoomManager::update(float dt) {
 		return;
 	}
 
-	auto mousePos = getMousePos();
+	auto mousePos = geode::cocos::getMousePos();
 	auto lastMousePos = WindowsZoomManager::get()->lastMousePos;
 
 	WindowsZoomManager::get()->deltaMousePos = CCPoint{ mousePos.x - lastMousePos.x, mousePos.y - lastMousePos.y };
 	WindowsZoomManager::get()->lastMousePos = mousePos;
-
-#ifdef GEODE_IS_WINDOWS
-	// GetAsyncKeyState stores the current pressed state in the high-order bit.
-	isPanning = (GetAsyncKeyState(VK_MBUTTON) & 0x8000) != 0;
-#endif
 
 	if (isPanning) {
 		CCPoint delta = WindowsZoomManager::get()->deltaMousePos;
@@ -189,15 +179,36 @@ void WindowsZoomManager::onScreenModified() {
 class $modify(PauseLayer) {
 	void customSetup() {
 		this->addEventListener(
-            KeybindSettingPressedEventV3(Mod::get(), "toggle-menu"),
-            [this](Keybind const& keybind, bool down, bool repeat, double timestamp) {
-                if (down) {
-					WindowsZoomManager::get()->togglePauseMenu();
+			ScrollWheelEvent(),
+			[this](double x, double y) {
+				WindowsZoomManager::get()->onScroll(-static_cast<float>(y), static_cast<float>(x));
+				return false;
+			}
+		);
+
+
+		this->addEventListener(
+			ScrollWheelEvent(),
+			[this](double x, double y) {
+				WindowsZoomManager::get()->onScroll(static_cast<float>(y), static_cast<float>(x));
+				return false;
+			}
+		);
+
+		this->addEventListener(
+			MouseInputEvent(),
+			[this](MouseInputData& data) {
+				if (data.button == SettingsManager::get()->panButton) {
+					if (data.action == MouseInputData::Action::Press && WindowsZoomManager::get()->getZoom() > 1.0f) {
+						WindowsZoomManager::get()->isPanning = true;
+					} else if (data.action == MouseInputData::Action::Release) {
+						WindowsZoomManager::get()->isPanning = false;
+					}
 				}
 
-				return ListenerResult::Propagate;
-            }
-        );
+				return false;
+			}
+		);
 
 		PauseLayer::customSetup();
 	}
@@ -239,9 +250,9 @@ class $modify(PlayLayer) {
 		PlayLayer::startGame();
 	}
 
-	bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
+	bool init(GJGameLevel* level, bool dontCreateObjects) {
 		WindowsZoomManager::get()->onResume();
-		return PlayLayer::init(level, useReplay, dontCreateObjects);
+		return PlayLayer::init(level, dontCreateObjects);
 	}
 };
 
@@ -249,35 +260,6 @@ class $modify(CCScheduler) {
 	virtual void update(float dt) {
 		WindowsZoomManager::get()->update(dt);
 		CCScheduler::update(dt);
-	}
-};
-
-#ifndef GEODE_IS_WINDOWS
-void otherMouseDownHook(void* self, SEL sel, void* event) {
-	WindowsZoomManager::get()->isPanning = true;
-	reinterpret_cast<void(*)(void*, SEL, void*)>(objc_msgSend)(self, sel, event);
-}
-
-void otherMouseUpHook(void* self, SEL sel, void* event) {
-	WindowsZoomManager::get()->isPanning = false;
-	reinterpret_cast<void(*)(void*, SEL, void*)>(objc_msgSend)(self, sel, event);
-}
-
-$execute {
-	if (auto hook = ObjcHook::create("EAGLView", "otherMouseDown:", &otherMouseDownHook)) {
-		(void) Mod::get()->claimHook(hook.unwrap());
-	}
-	
-	if (auto hook = ObjcHook::create("EAGLView", "otherMouseUp:", &otherMouseUpHook)) {
-		(void) Mod::get()->claimHook(hook.unwrap());
-	}
-}
-#endif // GEODE_IS_WINDOWS
-
-class $modify(CCMouseDispatcher) {
-	bool dispatchScrollMSG(float y, float x) {
-		WindowsZoomManager::get()->onScroll(y, x);
-		return CCMouseDispatcher::dispatchScrollMSG(y, x);
 	}
 };
 #endif // GEODE_IS_DESKTOP

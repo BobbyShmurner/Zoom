@@ -1,3 +1,7 @@
+# 1.5.1
+- Updated to Geode 6.1.0
+- You can change your panning key(mouse)
+
 # 1.4.0
 - Updated to Geode 5.6.1 *(Sorry for the delay guys!)*
 - Fixed several mobile issues where buttons stop working after zooming

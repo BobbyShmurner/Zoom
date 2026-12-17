@@ -2,6 +2,7 @@
 
 #include <Geode/Geode.hpp>
 using namespace geode::prelude;
+using namespace cocos2d;
 
 CCSize getScreenSize();
 void clampPlayLayerPos(CCNode* playLayer);

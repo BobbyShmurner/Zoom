@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Geode/Geode.hpp>
+
 class SettingsManager {
 public:
 	static SettingsManager* get();
@@ -10,5 +12,6 @@ public:
 	bool autoShowMenu;
 	bool altDisablesZoom;
 	float zoomSensitivity;
+	geode::MouseInputData::Button panButton;
 	#endif
 };

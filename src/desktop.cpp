@@ -50,7 +50,6 @@ void WindowsZoomManager::zoom(float delta) {
 	CCNode* playLayer = CCScene::get()->getChildByID("PlayLayer");
 	if (!playLayer) return;
 
-	// CCPoint mouseScreenPos = getMousePosOnScreen();
 	CCPoint mousePos = geode::cocos::getMousePos();
 
 	zoomPlayLayer(playLayer, delta, mousePos);
@@ -90,10 +89,6 @@ CCPoint WindowsZoomManager::screenToWorld(CCPoint pos) {
 	return CCPoint{ pos.x * (screenSize.width / winSize.width), pos.y * (screenSize.height / winSize.height) };
 }
 
-// CCPoint WindowsZoomManager::getMousePosOnScreen() {
-// 	return screenToWorld(geode::cocos::getMousePos());
-// }
-
 CCPoint WindowsZoomManager::getMousePosOnNode(CCNode* node) {
 	return node->convertToNodeSpace(geode::cocos::getMousePos());
 }
@@ -107,14 +102,11 @@ void WindowsZoomManager::update(float dt) {
 	}
 
 	auto mousePos = geode::cocos::getMousePos();
-	auto lastMousePos = WindowsZoomManager::get()->lastMousePos;
-
-	WindowsZoomManager::get()->deltaMousePos = CCPoint{ mousePos.x - lastMousePos.x, mousePos.y - lastMousePos.y };
-	WindowsZoomManager::get()->lastMousePos = mousePos;
+	deltaMousePos = CCPoint{ mousePos.x - lastMousePos.x, mousePos.y - lastMousePos.y };
+	lastMousePos = mousePos;
 
 	if (isPanning) {
-		CCPoint delta = WindowsZoomManager::get()->deltaMousePos;
-		move(delta);
+		move(deltaMousePos);
 	}
 }
 
@@ -123,12 +115,13 @@ void WindowsZoomManager::onResume() {
 	setPos(0.0f, 0.0f);
 
 	isPaused = false;
-	WindowsZoomManager::get()->isPanning = false;
+	isPanning = false;
 }
 
 void WindowsZoomManager::onPause() {
 	isPaused = true;
-	WindowsZoomManager::get()->isPanning = false;
+	isPanning = false;
+	lastMousePos = geode::cocos::getMousePos();
 }
 
 void WindowsZoomManager::onScroll(float y, float x) {
@@ -148,14 +141,14 @@ void WindowsZoomManager::onScroll(float y, float x) {
 			return;
 		}
 	}
-	
+
 	float zoomDelta = SettingsManager::get()->zoomSensitivity * 0.1f;
-	
+
 	if (Loader::get()->isModLoaded("prevter.smooth-scroll")) {
 		zoom(-y * zoomDelta * 0.1f);
 	} else if (y > 0) {
 		zoom(-zoomDelta);
-	} else {
+	} else if (y < 0) {
 		zoom(zoomDelta);
 	}
 
@@ -163,8 +156,10 @@ void WindowsZoomManager::onScroll(float y, float x) {
 		if (SettingsManager::get()->autoShowMenu && playLayer->getScale() <= 1.01f) {
 			setPauseMenuVisible(true);
 		}
-	} else {
-		if (SettingsManager::get()->autoHideMenu) setPauseMenuVisible(false);
+	} else if (y < 0) {
+		if (SettingsManager::get()->autoHideMenu) {
+			setPauseMenuVisible(false);
+		}
 	}
 }
 
@@ -173,24 +168,27 @@ void WindowsZoomManager::onScreenModified() {
 	if (!playLayer) return;
 
 	clampPlayLayerPos(playLayer);
-	if (!isPaused) return;
 }
 
 class $modify(PauseLayer) {
 	void customSetup() {
 		this->addEventListener(
-			ScrollWheelEvent(),
-			[this](double x, double y) {
-				WindowsZoomManager::get()->onScroll(-static_cast<float>(y), static_cast<float>(x));
+			KeybindSettingPressedEventV3(Mod::get(), "toggle-menu"),
+			[this](Keybind const& keybind, bool down, bool repeat, double timestamp) {
+				if (down) {
+					WindowsZoomManager::get()->togglePauseMenu();
+				}
+
 				return false;
 			}
 		);
 
-
 		this->addEventListener(
 			ScrollWheelEvent(),
 			[this](double x, double y) {
-				WindowsZoomManager::get()->onScroll(static_cast<float>(y), static_cast<float>(x));
+				if (y != 0.0) {
+					WindowsZoomManager::get()->onScroll(-static_cast<float>(y), static_cast<float>(x));
+				}
 				return false;
 			}
 		);
@@ -200,9 +198,13 @@ class $modify(PauseLayer) {
 			[this](MouseInputData& data) {
 				if (data.button == SettingsManager::get()->panButton) {
 					if (data.action == MouseInputData::Action::Press && WindowsZoomManager::get()->getZoom() > 1.0f) {
+						WindowsZoomManager::get()->lastMousePos = geode::cocos::getMousePos();
 						WindowsZoomManager::get()->isPanning = true;
+						return true;
 					} else if (data.action == MouseInputData::Action::Release) {
+						bool wasPanning = WindowsZoomManager::get()->isPanning;
 						WindowsZoomManager::get()->isPanning = false;
+						return wasPanning;
 					}
 				}
 
